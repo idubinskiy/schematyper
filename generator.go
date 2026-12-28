@@ -262,6 +262,47 @@ func generateFieldName(origName string) string {
 	return generateIdentifier(origName, true)
 }
 
+func generateFieldNames(props map[string]*metaSchema) map[string]string {
+	names := make(map[string]string, len(props))
+	reserved := stringset.New()
+	for prop, schema := range props {
+		name := schema.Title
+		if name == "" {
+			name = prop
+		}
+		name = generateFieldName(name)
+		if name == "" {
+			log.Fatalln("Can't generate field without name.")
+		}
+		names[prop] = name
+		reserved.Add(name)
+	}
+
+	if len(reserved) == len(props) {
+		return names
+	}
+
+	// Resolve collisions in property order without taking a name that
+	// already belongs to another property (for example, Name2).
+	keys, _ := stringset.FromMapKeys(props)
+	counts := make(map[string]int)
+	for _, prop := range keys.Sorted() {
+		base := names[prop]
+		counts[base]++
+		if counts[base] == 1 {
+			continue
+		}
+		name := fmt.Sprintf("%s%d", base, counts[base])
+		for reserved.Has(name) {
+			counts[base]++
+			name = fmt.Sprintf("%s%d", base, counts[base])
+		}
+		names[prop] = name
+		reserved.Add(name)
+	}
+	return names
+}
+
 func getTypeSchema(typeInterface interface{}) *metaSchema {
 	typeSchemaJSON, _ := json.Marshal(typeInterface)
 	var typeSchema metaSchema
@@ -490,20 +531,12 @@ func processType(s *metaSchema, pName, pDesc, path, parentPath string) (typeRef 
 		gt.TypePrefix = ts
 	}
 
+	fieldNames := generateFieldNames(props)
 	for propName, propSchema := range props {
 		sf := structField{
+			Name:         fieldNames[propName],
 			PropertyName: propName,
 			Required:     required.Has(propName),
-		}
-
-		var fieldName string
-		if propSchema.Title != "" {
-			fieldName = propSchema.Title
-		} else {
-			fieldName = propName
-		}
-		if sf.Name = generateFieldName(fieldName); sf.Name == "" {
-			log.Fatalln("Can't generate field without name.")
 		}
 
 		if propSchema.Ref != "" {
